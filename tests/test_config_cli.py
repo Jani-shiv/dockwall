@@ -17,6 +17,14 @@ ROOT = os.path.join(os.path.dirname(__file__), "..")
 FAKEBIN = os.path.join(os.path.dirname(__file__), "fixtures", "fakebin")
 
 
+def setUpModule():
+    # Snapshot/zip checkouts can drop the executable bit on the fake
+    # docker/ufw/ss scripts; restore it so PATH lookups find them.
+    for name in os.listdir(FAKEBIN):
+        path = os.path.join(FAKEBIN, name)
+        os.chmod(path, os.stat(path).st_mode | 0o111)
+
+
 class TestAllowlistParsing(unittest.TestCase):
     def test_subset_parser(self):
         data = _parse_subset(
