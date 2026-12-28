@@ -1,0 +1,3 @@
+#!/bin/sh
+echo "-N DOCKER-USER"
+echo "-A DOCKER-USER -j RETURN"

@@ -1,0 +1,29 @@
+DockWall scan — grade F
+3 critical, 1 low, 4 ok
+
+SEVERITY  CONTAINER     BIND                UFW             REALITY                                    
+--------  ------------  ------------------  --------------  -------------------------------------------
+CRITICAL  shop-cache-1  0.0.0.0:6379/tcp    DENY            OPEN despite UFW DENY
+CRITICAL  shop-db-1     0.0.0.0:5432/tcp    DENY            OPEN despite UFW DENY
+CRITICAL  shop-db-1     [::]:5432/tcp       DENY            OPEN despite UFW DENY
+LOW       -             daemon.json         -               every bare "5432:5432" binds all interfaces
+OK        caddy         0.0.0.0:443/tcp     ALLOW           public by design
+OK        caddy         0.0.0.0:443/udp     deny (default)  public by design
+OK        caddy         0.0.0.0:80/tcp      ALLOW           public by design
+OK        shop-api-1    127.0.0.1:3000/tcp  deny (default)  local only
+
+CRITICAL [DW-001] Redis/Valkey published on all interfaces
+  why: Redis/Valkey: no password by default; Docker image disables protected mode.
+  fix: bind it to loopback: "127.0.0.1:6379:6379" in compose ports (or drop the ports: entry if only other containers need it), then recreate the container. If Redis/Valkey was reachable, closing the port is not enough: rotate its password and check its logs/users
+CRITICAL [DW-001] PostgreSQL published on all interfaces
+  why: PostgreSQL: password required, but tutorial/trust-auth setups are common. Credential risk from env keys: POSTGRES_PASSWORD (values never read into the report).
+  fix: bind it to loopback: "127.0.0.1:5432:5432" in compose ports (or drop the ports: entry if only other containers need it), then recreate the container. If PostgreSQL was reachable, closing the port is not enough: rotate its password and check its logs/users
+CRITICAL [DW-001] PostgreSQL published on all interfaces
+  why: PostgreSQL: password required, but tutorial/trust-auth setups are common. Credential risk from env keys: POSTGRES_PASSWORD (values never read into the report).
+  fix: bind it to loopback: "127.0.0.1:5432:5432" in compose ports (or drop the ports: entry if only other containers need it), then recreate the container. If PostgreSQL was reachable, closing the port is not enough: rotate its password and check its logs/users
+
+Skipped checks (not verified):
+  - daemon.json audit: /etc/docker/daemon.json not present (daemon defaults apply)
+
+Note: this is host-level truth. A cloud/provider firewall (security group etc.) is not visible from here, so "OPEN on host" still needs that layer checked.
+Next: apply the loopback bind hints above, then re-scan. Automatic fix (dry-run diff) lands in v0.2.

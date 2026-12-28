@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dockwall"
+version = "0.1.0"
+description = "What UFW says vs what Docker actually published — read-only exposure scan for Docker hosts"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+authors = [{ name = "Shiv Jani" }]
+keywords = ["docker", "ufw", "firewall", "security", "devops", "cli"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Intended Audience :: System Administrators",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Topic :: Security",
+    "Topic :: System :: Networking :: Firewalls",
+]
+dependencies = []
+
+[project.scripts]
+dockwall = "dockwall.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/Jani-shiv/dockwall"
+Issues = "https://github.com/Jani-shiv/dockwall/issues"
+
+[tool.setuptools.packages.find]
+where = ["src"]

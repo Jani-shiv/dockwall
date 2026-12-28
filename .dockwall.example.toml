@@ -1,0 +1,6 @@
+# Copy to .dockwall.toml and adjust. Expired entries stop suppressing.
+[[allow]]
+port = "443/tcp"
+container = "caddy"
+reason = "public website"
+expires = "2027-01-01"

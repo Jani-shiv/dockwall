@@ -1,0 +1,116 @@
+#!/usr/bin/env python3
+"""Fake docker CLI for tests/demo: UFW-denied Postgres + Redis, loopback API, Caddy."""
+import json
+import sys
+
+CONTAINERS = [
+    {
+        "Name": "/shop-db-1",
+        "Config": {
+            "Image": "postgres:16",
+            "Labels": {"com.docker.compose.project": "shop",
+                       "com.docker.compose.service": "db"},
+            "Env": ["POSTGRES_PASSWORD=postgres", "POSTGRES_USER=shop"],
+            "ExposedPorts": {"5432/tcp": {}},
+        },
+        "HostConfig": {
+            "NetworkMode": "shop_default", "Privileged": False,
+            "CapAdd": None, "PidMode": "",
+            "PortBindings": {"5432/tcp": [
+                {"HostIp": "0.0.0.0", "HostPort": "5432"},
+                {"HostIp": "::", "HostPort": "5432"}]},
+        },
+        "Mounts": [{"Source": "shop_pgdata", "Destination": "/var/lib/postgresql/data",
+                    "RW": True, "Type": "volume"}],
+        "State": {"Running": True},
+        "NetworkSettings": {"Networks": {"shop_default": {}}},
+    },
+    {
+        "Name": "/shop-cache-1",
+        "Config": {
+            "Image": "redis:7",
+            "Labels": {"com.docker.compose.project": "shop",
+                       "com.docker.compose.service": "cache"},
+            "Env": [],
+            "ExposedPorts": {"6379/tcp": {}},
+        },
+        "HostConfig": {
+            "NetworkMode": "shop_default", "Privileged": False,
+            "CapAdd": None, "PidMode": "",
+            "PortBindings": {"6379/tcp": [{"HostIp": "", "HostPort": "6379"}]},
+        },
+        "Mounts": [],
+        "State": {"Running": True},
+        "NetworkSettings": {"Networks": {"shop_default": {}}},
+    },
+    {
+        "Name": "/shop-api-1",
+        "Config": {
+            "Image": "shop/api:latest",
+            "Labels": {"com.docker.compose.project": "shop",
+                       "com.docker.compose.service": "api"},
+            "Env": ["DATABASE_URL=postgres://db:5432/shop"],
+            "ExposedPorts": {"3000/tcp": {}},
+        },
+        "HostConfig": {
+            "NetworkMode": "shop_default", "Privileged": False,
+            "CapAdd": None, "PidMode": "",
+            "PortBindings": {"3000/tcp": [{"HostIp": "127.0.0.1", "HostPort": "3000"}]},
+        },
+        "Mounts": [],
+        "State": {"Running": True},
+        "NetworkSettings": {"Networks": {"shop_default": {}}},
+    },
+    {
+        "Name": "/caddy",
+        "Config": {
+            "Image": "caddy:2",
+            "Labels": {},
+            "Env": [],
+            "ExposedPorts": {"80/tcp": {}, "443/tcp": {}, "443/udp": {}},
+        },
+        "HostConfig": {
+            "NetworkMode": "bridge", "Privileged": False,
+            "CapAdd": None, "PidMode": "",
+            "PortBindings": {
+                "80/tcp": [{"HostIp": "0.0.0.0", "HostPort": "80"}],
+                "443/tcp": [{"HostIp": "0.0.0.0", "HostPort": "443"}],
+                "443/udp": [{"HostIp": "0.0.0.0", "HostPort": "443"}]},
+        },
+        "Mounts": [],
+        "State": {"Running": True},
+        "NetworkSettings": {"Networks": {"bridge": {}}},
+    },
+]
+
+INFO = {
+    "ServerVersion": "29.9.3",
+    "OperatingSystem": "Ubuntu 24.04.5 LTS",
+    "OSType": "linux",
+    "SecurityOptions": ["name=apparmor", "name=seccomp,profile=builtin"],
+    "Swarm": {"LocalNodeState": "inactive"},
+}
+
+
+def main(argv):
+    if argv[:2] == ["ps", "-aq"]:
+        print("\n".join("id%d" % i for i in range(len(CONTAINERS))))
+    elif argv and argv[0] == "inspect":
+        print(json.dumps(CONTAINERS))
+    elif argv and argv[0] == "info":
+        print(json.dumps(INFO))
+    elif argv[:2] == ["context", "show"]:
+        print("default")
+    elif argv[:2] == ["network", "inspect"]:
+        print(json.dumps([{"Name": name, "Driver": "bridge"}
+                          for name in argv[2:]]))
+    elif argv and argv[0] == "version":
+        print(json.dumps({"Server": {"Version": "29.9.3"}}))
+    else:
+        print("fake docker: unsupported %s" % " ".join(argv), file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

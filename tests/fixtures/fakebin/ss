@@ -1,0 +1,10 @@
+#!/bin/sh
+cat <<'EOF'
+Netid State  Recv-Q Send-Q Local Address:Port  Peer Address:Port Process
+tcp   LISTEN 0      4096         0.0.0.0:5432       0.0.0.0:*     users:(("docker-proxy",pid=101,fd=4))
+tcp   LISTEN 0      4096            [::]:5432          [::]:*     users:(("docker-proxy",pid=102,fd=4))
+tcp   LISTEN 0      4096         0.0.0.0:6379       0.0.0.0:*     users:(("docker-proxy",pid=103,fd=4))
+tcp   LISTEN 0      4096       127.0.0.1:3000       0.0.0.0:*     users:(("docker-proxy",pid=104,fd=4))
+tcp   LISTEN 0      4096         0.0.0.0:443        0.0.0.0:*     users:(("docker-proxy",pid=105,fd=4))
+udp   UNCONN 0      0            0.0.0.0:443        0.0.0.0:*     users:(("docker-proxy",pid=106,fd=4))
+EOF
