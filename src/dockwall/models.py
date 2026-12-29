@@ -70,6 +70,8 @@ class Finding:
     also: list = field(default_factory=list)        # extra rule IDs that apply
     suppressed: bool = False
     suppress_reason: str = ""
+    location_file: str = ""    # compose file for static check findings
+    location_line: int = 0     # 1-based line in location_file, 0 = unknown
 
     def to_dict(self):
         return asdict(self)

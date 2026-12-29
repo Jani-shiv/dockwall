@@ -38,13 +38,14 @@ def summary_counts(findings):
     return counts
 
 
-def render_table(findings, facts, color=True, quiet=False):
+def render_table(findings, facts, color=True, quiet=False,
+                 heading="DockWall scan"):
     counts = summary_counts(findings)
     lines = []
     if facts.docker_available:
-        lines.append("DockWall scan — grade %s" % grade(findings))
+        lines.append("%s — grade %s" % (heading, grade(findings)))
     else:
-        lines.append("DockWall scan — grade ? (Docker not verified)")
+        lines.append("%s — grade ? (Docker not verified)" % heading)
     bits = []
     for sev in ("CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO", "OK", "SUPPRESSED"):
         if counts.get(sev):
@@ -101,7 +102,8 @@ def render_table(findings, facts, color=True, quiet=False):
                      "default; UFW intent does not apply here.")
     if env.get("firewall_backend") == "nftables":
         notes.append("nftables firewall backend: there is no DOCKER-USER "
-                     "chain; fix generation for it is not in v0.1.")
+                     "chain; loopback binding (dockwall fix) is the "
+                     "portable repair here.")
     if env.get("firewalld_present"):
         notes.append("firewalld present: Docker's docker zone accepts "
                      "forwarded traffic; public-zone rules do not govern "
@@ -120,15 +122,16 @@ def render_table(findings, facts, color=True, quiet=False):
     lines.append(DISCLAIMER)
     risky = counts.get("CRITICAL", 0) + counts.get("HIGH", 0)
     if risky:
-        lines.append("Next: apply the loopback bind hints above, then "
-                     "re-scan. Automatic fix (dry-run diff) lands in v0.2.")
+        lines.append("Next: run `dockwall fix` for a dry-run diff that "
+                     "binds sensitive ports to 127.0.0.1, then re-scan.")
     return "\n".join(lines) + "\n"
 
 
-def render_json(findings, facts):
+def render_json(findings, facts, mode="scan"):
     payload = {
         "schema_version": 1,
         "tool": "dockwall",
+        "mode": mode,
         "version": __version__,
         "grade": grade(findings) if facts.docker_available else None,
         "counts": summary_counts(findings),

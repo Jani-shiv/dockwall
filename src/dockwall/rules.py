@@ -361,7 +361,7 @@ def evaluate_daemon(facts):
                 title="No daemon default bind: forgotten 127.0.0.1 publishes to the world",
                 bind="daemon.json", reality="every bare \"5432:5432\" binds all interfaces",
                 why="One forgotten loopback prefix is all it takes; a daemon default makes the safe thing automatic.",
-                fix_hint='set "ip": "127.0.0.1" plus default-network-opts bridge host_binding_ipv4 (v0.2 will generate this safely)'))
+                fix_hint='set "ip": "127.0.0.1" plus default-network-opts bridge host_binding_ipv4, restart the daemon, recreate networks/containers'))
     version = facts.engine_version or ""
     match = re.match(r"(\d+)\.", version)
     if match and int(match.group(1)) < 28:

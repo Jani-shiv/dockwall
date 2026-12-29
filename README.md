@@ -4,8 +4,8 @@
 
 ### *What UFW says vs what Docker actually published*
 
-**One read-only command that names every database and admin panel
-your firewall was supposed to be hiding.**
+**One command that names every database and admin panel
+your firewall was supposed to be hiding — and shows the fix.**
 
 </div>
 
@@ -22,6 +22,8 @@ DockWall is a runtime exposure scanner for Docker hosts. (Not to be
 confused with *udwall*, a declarative UFW+Docker manager — DockWall
 discovers what is already running and compares it against your
 firewall's intent.)
+
+![DockWall demo: UFW says DENY, dockwall scan shows Postgres and Redis open anyway](assets/demo.gif)
 
 ```bash
 dockwall scan
@@ -45,7 +47,7 @@ CRITICAL [DW-001] PostgreSQL published on all interfaces
 
 ## Install
 
-DockWall is zero-dependency Python (3.9+). Once published:
+DockWall is zero-dependency Python (3.9+):
 
 ```bash
 pipx install dockwall
@@ -53,7 +55,7 @@ pipx install dockwall
 pip install dockwall
 ```
 
-From source today:
+From source:
 
 ```bash
 git clone https://github.com/Jani-shiv/dockwall
@@ -65,7 +67,11 @@ cd dockwall && pip install -e .
 ```bash
 dockwall scan              # the table above (also the default command)
 dockwall scan --json       # machine-readable, schema-versioned
+dockwall scan --sarif      # SARIF 2.1.0 for GitHub code scanning
 dockwall scan --quiet      # CRITICAL/HIGH only — cron friendly
+dockwall check compose.yaml  # static preflight, no Docker daemon needed
+dockwall fix               # dry-run diff: bind sensitive ports to 127.0.0.1
+dockwall watch --once      # alert only on NEW critical/high exposure
 dockwall explain DW-003    # plain-language explanation of a rule
 ```
 
@@ -73,6 +79,90 @@ Exit codes: `0` clean · `1` risky findings · `2` could not verify
 (e.g. Docker unreachable). Some checks (UFW, iptables, process names)
 need `sudo` for the full picture; without it DockWall lists exactly
 what was skipped instead of guessing.
+
+### `dockwall fix` — the repair, as a dry-run diff
+
+`scan` names the problem; `fix` shows the exact edit and, only with
+`--apply`, writes it (timestamped backup first, confirmation prompt
+unless `--yes`):
+
+```bash
+dockwall fix                  # unified diff, nothing written
+dockwall fix --apply          # backup + write, then: docker compose up -d
+dockwall fix --all            # also bind non-sensitive non-web ports
+dockwall fix --scan           # + corrected `docker run -p` hints for
+                              #   running non-Compose containers
+```
+
+Only wildcard binds of sensitive services are touched. Loopback and
+specific-IP (LAN/Tailscale) binds are left alone, allowlisted ports
+are skipped, and SSH (22) / public web ports (80/443) are never
+touched unless you pass `--include-ssh` / `--include-web` explicitly.
+Short syntax (`"5432:5432"`, `"0.0.0.0:5432:5432"`, ranges, `/udp`,
+`"[::]:5432:5432"`) and long syntax (`host_ip:`) are both handled.
+Exit code is `1` when a dry run found changes, `0` when there is
+nothing to fix (or after a successful `--apply`).
+
+### `dockwall check` — preflight in CI, before deploy
+
+Static analysis of compose files with no Docker daemon: the same
+rules and catalogue as `scan`, applied to what *would* be published.
+Privileged/host-network/`docker.sock`/dangerous-cap findings are
+included, and known-default credentials in `environment:` escalate
+exactly like the runtime scan (values are classified, never printed).
+
+```bash
+dockwall check docker-compose.yml
+dockwall check --sarif docker-compose.yml > dockwall.sarif
+```
+
+Honest limits: `${VAR}` interpolation is not resolved (a variable
+host IP counts as an unknown specific bind; a variable host port is
+still flagged when the container port is sensitive), and
+`extends`/`include`/multi-file merge semantics are not resolved —
+each file is checked as written.
+
+As a GitHub Action (also usable for SARIF upload to code scanning):
+
+```yaml
+- uses: Jani-shiv/dockwall@v0.2.0
+  with:
+    compose-file: docker-compose.yml
+    fail-on: high        # critical | high | medium | never
+```
+
+### SARIF output
+
+`dockwall scan --sarif` and `dockwall check --sarif` emit SARIF
+2.1.0 with DW-001…DW-014 rule metadata; CRITICAL/HIGH map to
+`error`, MEDIUM to `warning`, LOW/INFO to `note`. `check` results
+carry real compose-file locations for GitHub code scanning; `scan`
+results use a `dockwall://host` pseudo-artifact with the finding
+details in properties, since a live host has no source file.
+
+### `dockwall watch` — alert on NEW exposure only
+
+```bash
+dockwall watch --interval 300 --webhook https://example.com/hook
+dockwall watch --once --webhook https://example.com/hook   # cron mode
+```
+
+Watch remembers the current critical/high findings in a state file
+(default `~/.local/state/dockwall/state.json`, override with
+`--state`) and alerts only when something new appears; a finding
+that disappears is forgotten, so if it returns it alerts again. The
+webhook receives the new findings as JSON; if the webhook call
+fails, the state is not advanced, so the next check retries the
+alert instead of losing it. `--once` exits `1` when something new
+appeared, `0` when nothing is new, `2` when Docker cannot be
+verified. The first run reports the current findings as the initial
+baseline.
+
+Cron example (every 15 minutes):
+
+```cron
+*/15 * * * * /usr/local/bin/dockwall watch --once --webhook https://example.com/hook
+```
 
 ### Allowlist — intentional exposure, with an expiry
 
@@ -116,10 +206,14 @@ host" still needs that layer checked.
 
 ## Trust contract
 
-- **Read-only.** v0.1 changes nothing on your machine, ever.
+- **Read-only by default.** `scan`, `check` and `watch` change
+  nothing on your machine. `fix` is a dry-run diff unless you pass
+  `--apply`, and then it writes a timestamped backup first.
 - **Local.** No telemetry, no external port scanning of your server,
   no credential testing. Everything is read from `docker`, `ss`,
-  `ufw`, `iptables` and `daemon.json` on the host itself.
+  `ufw`, `iptables` and `daemon.json` on the host itself. The only
+  outbound call DockWall ever makes is the webhook *you* configure
+  for `watch` alerts.
 - **Secrets stay secret.** Credential checks classify env values
   (empty / known-default / set) and discard them; only key *names*
   ever appear in a report.
@@ -141,11 +235,11 @@ expiring allowlist so repeat scans stay trustworthy.
 
 ## Roadmap
 
-- **v0.2** — `dockwall fix` (dry-run diff → backup + confirm),
-  static `dockwall check compose.yaml` preflight for CI, SARIF +
-  GitHub Action
+- **v0.2** *(shipped)* — `dockwall fix` (dry-run diff → backup +
+  confirm), static `dockwall check` preflight for CI, SARIF +
+  GitHub Action, demo GIF, `dockwall watch` alerts on new exposure
 - **v0.3** — DOCKER-USER allowlist generator with snapshot/undo,
-  watch alerts on new critical exposure, hardening section
+  daemon default-bind generator, hardening section
   (log rotation, limits, healthchecks)
 
 ## Companion tool

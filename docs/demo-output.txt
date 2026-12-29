@@ -26,4 +26,4 @@ Skipped checks (not verified):
   - daemon.json audit: /etc/docker/daemon.json not present (daemon defaults apply)
 
 Note: this is host-level truth. A cloud/provider firewall (security group etc.) is not visible from here, so "OPEN on host" still needs that layer checked.
-Next: apply the loopback bind hints above, then re-scan. Automatic fix (dry-run diff) lands in v0.2.
+Next: run `dockwall fix` for a dry-run diff that binds sensitive ports to 127.0.0.1, then re-scan.

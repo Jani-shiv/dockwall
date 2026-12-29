@@ -82,7 +82,7 @@ class TestReport(unittest.TestCase):
         self.assertIn("CRITICAL", table)
         self.assertIn("cloud/provider firewall", table)
         self.assertIn("Skipped checks", table)
-        self.assertIn("v0.2", table)
+        self.assertIn("dockwall fix", table)
 
 
 def run_cli(args, env_extra=None, cwd=None):
@@ -100,7 +100,7 @@ class TestCli(unittest.TestCase):
     def test_version(self):
         proc = run_cli(["--version"])
         self.assertEqual(proc.returncode, 0)
-        self.assertIn("dockwall 0.1.0", proc.stdout)
+        self.assertIn("dockwall 0.2.0", proc.stdout)
 
     def test_explain(self):
         proc = run_cli(["explain", "DW-003"])

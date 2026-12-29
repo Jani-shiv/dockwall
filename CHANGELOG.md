@@ -1,6 +1,33 @@
 # Changelog
 
-## 0.1.0 — unreleased
+## 0.2.0 — 2026-12-29
+
+- `dockwall fix`: dry-run unified diff binding sensitive wildcard
+  compose ports to 127.0.0.1 (short + long syntax, ranges, UDP,
+  IPv6); `--apply` writes with a timestamped backup and confirmation
+  (`--yes` to skip). SSH and 80/443 are never touched without
+  `--include-ssh` / `--include-web`; loopback, specific-IP and
+  allowlisted binds are left alone. `--all` covers non-sensitive
+  non-web ports, `--scan` prints corrected `docker run -p` hints
+  for running non-Compose containers
+- `dockwall check <compose files...>`: static preflight with no
+  Docker daemon, reusing the scan rules/catalogue (sensitive ports,
+  privileged, host network, docker.sock, caps, known-default
+  credentials), `--json` support, scan-consistent exit codes.
+  Zero-dependency YAML-subset parser; `${VAR}` interpolation and
+  extends/include are documented as unresolved
+- GitHub Action (`action.yml`, composite): `compose-file` and
+  `fail-on` inputs, installs from PyPI or a local path
+- SARIF 2.1.0 output: `dockwall scan --sarif` and
+  `dockwall check --sarif`, DW-001..DW-014 rule metadata,
+  severity-mapped levels, compose-file locations for check
+- `dockwall watch`: `--interval`, `--webhook` (JSON POST of new
+  findings), `--once` cron mode, state file (default
+  `~/.local/state/dockwall/state.json`); alerts only on NEW
+  critical/high findings, webhook failures retry on the next check
+- Animated demo GIF in the README (`assets/demo.gif`)
+
+## 0.1.0 — 2026-12-28
 
 First release: read-only runtime exposure scan.
 

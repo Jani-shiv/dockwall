@@ -1,0 +1,90 @@
+name: "DockWall check"
+description: >-
+  Static preflight of a Docker Compose file: fail CI when a database,
+  cache or admin panel would be published on all interfaces
+  (Docker-published ports bypass UFW).
+author: "Shiv Jani"
+branding:
+  icon: "shield"
+  color: "red"
+
+inputs:
+  compose-file:
+    description: "Path to the compose file to check"
+    required: false
+    default: "docker-compose.yml"
+  fail-on:
+    description: >-
+      Lowest severity that fails the job:
+      critical, high (default), medium, or never
+    required: false
+    default: "high"
+  dockwall-version:
+    description: "DockWall version to install from PyPI (default: latest)"
+    required: false
+    default: ""
+  path:
+    description: >-
+      Install DockWall from this local path instead of PyPI
+      (useful when testing DockWall itself)
+    required: false
+    default: ""
+
+runs:
+  using: "composite"
+  steps:
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+
+    - name: Install DockWall
+      shell: bash
+      env:
+        INPUT_PATH: ${{ inputs.path }}
+        INPUT_VERSION: ${{ inputs.dockwall-version }}
+      run: |
+        if [ -n "$INPUT_PATH" ]; then
+          pip install "$INPUT_PATH"
+        elif [ -n "$INPUT_VERSION" ]; then
+          pip install "dockwall==$INPUT_VERSION"
+        else
+          pip install dockwall
+        fi
+
+    - name: DockWall check
+      shell: bash
+      env:
+        INPUT_COMPOSE_FILE: ${{ inputs.compose-file }}
+        INPUT_FAIL_ON: ${{ inputs.fail-on }}
+      run: |
+        set +e
+        dockwall check "$INPUT_COMPOSE_FILE"
+        check_status=$?
+        if [ "$check_status" -eq 2 ]; then
+          echo "::error::dockwall check could not verify $INPUT_COMPOSE_FILE"
+          exit 2
+        fi
+        dockwall check --json "$INPUT_COMPOSE_FILE" > /tmp/dockwall-check.json
+        python3 - <<'PYEOF'
+        import json
+        import os
+        import sys
+
+        fail_on = os.environ.get("INPUT_FAIL_ON", "high").lower()
+        order = ["CRITICAL", "HIGH", "MEDIUM", "LOW"]
+        if fail_on == "never":
+            sys.exit(0)
+        if fail_on.upper() not in order:
+            print("::error::fail-on must be critical, high, medium or never")
+            sys.exit(2)
+        threshold = order.index(fail_on.upper())
+        with open("/tmp/dockwall-check.json", encoding="utf-8") as handle:
+            counts = json.load(handle).get("counts", {})
+        failing = sum(counts.get(sev, 0) for sev in order[:threshold + 1])
+        if failing:
+            print("::error::DockWall found %d finding(s) at or above %s"
+                  % (failing, fail_on))
+            sys.exit(1)
+        print("DockWall: nothing at or above %s" % fail_on)
+        PYEOF
