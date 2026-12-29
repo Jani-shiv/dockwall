@@ -2,6 +2,17 @@
 
 Thanks for helping make Docker hosts less accidentally public.
 
+## ⭐ Before you start
+
+If DockWall is useful to you, please:
+
+1. **⭐ Star this repo** — it helps other developers discover DockWall
+2. **Follow [@Jani-shiv](https://github.com/Jani-shiv)** — to see new tools
+   and releases as they ship
+
+It takes two clicks and means a lot to an independent open-source project.
+Thank you! 🙏
+
 ## Ground rules
 
 - **Zero dependencies.** Python standard library only, 3.9+.
@@ -33,3 +44,6 @@ note with a source.
 
 Rule IDs (DW-001…) are stable API: JSON consumers and allowlists
 depend on them. Add new IDs; never renumber existing ones.
+
+If DockWall is useful to you, a ⭐ star helps other developers find
+it — thank you!
