@@ -1,15 +1,18 @@
-<div align="center">
+<p align="center">
+  <img src="./assets/header.svg" width="100%" alt="The DockWall Gazette — UFW said DENY. Postgres was open to the internet."/>
+</p>
 
-# 🧱 THE DOCKWALL GAZETTE
-
-### *What UFW says vs what Docker actually published*
-
-**One command that names every database and admin panel
-your firewall was supposed to be hiding — and shows the fix.**
-
-</div>
+<p align="center">
+  <img src="https://img.shields.io/badge/python-3.9%2B-111111?style=flat-square&logo=python&logoColor=white"/>
+  <img src="https://img.shields.io/pypi/v/dockwall?style=flat-square&color=b91c1c&label=pypi"/>
+  <img src="https://img.shields.io/badge/license-MIT-b91c1c?style=flat-square"/>
+  <img src="https://img.shields.io/badge/dependencies-zero-111111?style=flat-square"/>
+  <img src="https://img.shields.io/badge/platform-Linux-111111?style=flat-square"/>
+</p>
 
 ---
+
+## 🗞️ Front Page
 
 > **"UFW said DENY. Postgres was open to the internet."**
 >
@@ -23,7 +26,9 @@ confused with *udwall*, a declarative UFW+Docker manager — DockWall
 discovers what is already running and compares it against your
 firewall's intent.)
 
-![DockWall demo: UFW says DENY, dockwall scan shows Postgres and Redis open anyway](assets/demo.gif)
+<p align="center">
+  <img src="./assets/demo.gif" width="90%" alt="DockWall demo: UFW says DENY, dockwall scan shows Postgres and Redis open anyway"/>
+</p>
 
 ```bash
 dockwall scan
@@ -107,46 +112,6 @@ Short syntax (`"5432:5432"`, `"0.0.0.0:5432:5432"`, ranges, `/udp`,
 `"[::]:5432:5432"`) and long syntax (`host_ip:`) are both handled.
 Exit code is `1` when a dry run found changes, `0` when there is
 nothing to fix (or after a successful `--apply`).
-
-### Binding to a Tailscale / specific IP — "verify", not critical
-
-Sometimes a service should be reachable from your other machines but
-not from the whole internet. Binding it to one specific interface
-address — for example your host's Tailscale IP (`tailscale ip -4`) —
-does exactly that:
-
-```yaml
-services:
-  db:
-    image: postgres:16
-    ports:
-      # Replace 100.101.1.2 with your host's own Tailscale IP.
-      - "100.101.1.2:5432:5432"
-```
-
-This is neither loopback (`127.0.0.1`, local only) nor a wildcard bind
-(`0.0.0.0` / no host IP, every interface). DockWall classifies
-specific-IP binds as **DW-002 at MEDIUM severity** — a "verify"
-finding, not a CRITICAL one — because the exposure depends on who can
-route to that address:
-
-```
-SEVERITY  CONTAINER     BIND                    UFW    REALITY
---------  ------------  ----------------------  -----  ---------------------------------------------
-MEDIUM    shop-db-1     100.101.1.2:5432/tcp    -      Tailscale-range address — reachable by your tailnet
-
-MEDIUM [DW-002] PostgreSQL bound to a specific address
-```
-
-Addresses in the Tailscale range (`100.64.0.0/10`) get the
-"Tailscale-range address — reachable by your tailnet" note above;
-other specific IPs (for example a LAN address) read "LAN/Tailscale
-address — verify who can route to it". Either way, check that the
-network really is as private as you think (tailnet ACLs, LAN guests)
-before treating the finding as expected. `dockwall fix` leaves
-specific-IP binds alone, and if the exposure is deliberate you can
-record it in the allowlist with a reason and an expiry (see
-"Allowlist" below) instead of ignoring it forever.
 
 ### `dockwall guard` — DOCKER-USER allowlist, as a dry run
 
