@@ -4,10 +4,7 @@ class Dockwall < Formula
   desc "What UFW says vs what Docker actually published"
   homepage "https://github.com/Jani-shiv/dockwall"
   url "https://files.pythonhosted.org/packages/source/d/dockwall/dockwall-0.3.0.tar.gz"
-  # TODO-after-release: replace with the real sha256 of the 0.3.0 sdist
-  # from PyPI (see docs/homebrew.md). Do not publish the tap with this
-  # placeholder.
-  sha256 "0000000000000000000000000000000000000000000000000000000000000000"
+  sha256 "d809aff470650879fa4117ee4acdbcbc0c373732ebd1fa25eaf3ff63eef4f1bb"
   license "MIT"
 
   depends_on "python@3.12"
