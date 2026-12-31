@@ -108,6 +108,46 @@ Short syntax (`"5432:5432"`, `"0.0.0.0:5432:5432"`, ranges, `/udp`,
 Exit code is `1` when a dry run found changes, `0` when there is
 nothing to fix (or after a successful `--apply`).
 
+### Binding to a Tailscale / specific IP — "verify", not critical
+
+Sometimes a service should be reachable from your other machines but
+not from the whole internet. Binding it to one specific interface
+address — for example your host's Tailscale IP (`tailscale ip -4`) —
+does exactly that:
+
+```yaml
+services:
+  db:
+    image: postgres:16
+    ports:
+      # Replace 100.101.1.2 with your host's own Tailscale IP.
+      - "100.101.1.2:5432:5432"
+```
+
+This is neither loopback (`127.0.0.1`, local only) nor a wildcard bind
+(`0.0.0.0` / no host IP, every interface). DockWall classifies
+specific-IP binds as **DW-002 at MEDIUM severity** — a "verify"
+finding, not a CRITICAL one — because the exposure depends on who can
+route to that address:
+
+```
+SEVERITY  CONTAINER     BIND                    UFW    REALITY
+--------  ------------  ----------------------  -----  ---------------------------------------------
+MEDIUM    shop-db-1     100.101.1.2:5432/tcp    -      Tailscale-range address — reachable by your tailnet
+
+MEDIUM [DW-002] PostgreSQL bound to a specific address
+```
+
+Addresses in the Tailscale range (`100.64.0.0/10`) get the
+"Tailscale-range address — reachable by your tailnet" note above;
+other specific IPs (for example a LAN address) read "LAN/Tailscale
+address — verify who can route to it". Either way, check that the
+network really is as private as you think (tailnet ACLs, LAN guests)
+before treating the finding as expected. `dockwall fix` leaves
+specific-IP binds alone, and if the exposure is deliberate you can
+record it in the allowlist with a reason and an expiry (see
+"Allowlist" below) instead of ignoring it forever.
+
 ### `dockwall guard` — DOCKER-USER allowlist, as a dry run
 
 Some services must stay published (a database your other server
