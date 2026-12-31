@@ -7,7 +7,13 @@ import os
 import sys
 
 from . import __version__
-from .collectors import collect_all
+from .collectors import collect_all, run_cmd
+from .completions import render_completions
+from .guard import (GuardError, apply_commands, default_guard_state_path,
+                    parse_allow_sources, plan_guard, probe_existing,
+                    targets_from_findings, targets_from_ports,
+                    undo_commands, write_snapshot)
+from .html_report import render_html
 from .compose import ComposeError, check_services, parse_compose_file
 from .config import load_allowlist
 from .explain import EXPLANATIONS
@@ -24,6 +30,9 @@ def _add_output_args(parser):
     group.add_argument("--json", action="store_true", help="JSON output")
     group.add_argument("--sarif", action="store_true",
                        help="SARIF 2.1.0 output (GitHub code scanning)")
+    parser.add_argument("--html", metavar="PATH", default=None,
+                        help="also write a self-contained HTML report "
+                             "to PATH")
     parser.add_argument("--quiet", action="store_true",
                         help="only CRITICAL/HIGH rows plus summary")
     parser.add_argument("--no-color", action="store_true",
@@ -39,8 +48,8 @@ def build_parser():
     parser = argparse.ArgumentParser(
         prog="dockwall",
         description="What UFW says vs what Docker actually published. "
-                    "Scan and check are read-only; fix is a dry-run "
-                    "diff unless --apply is passed.")
+                    "Scan and check are read-only; fix and guard "
+                    "are dry-runs unless --apply is passed.")
     parser.add_argument("--version", action="version",
                         version="dockwall %s" % __version__)
     sub = parser.add_subparsers(dest="command")
@@ -92,6 +101,40 @@ def build_parser():
     watch.add_argument("--config", metavar="PATH", default=None,
                        help="alias for --allowlist")
 
+    guard = sub.add_parser(
+        "guard", help="DOCKER-USER allowlist generator (dry-run default)")
+    guard.add_argument("--allow", action="append", default=[],
+                       metavar="IP_OR_CIDR",
+                       help="source allowed to reach guarded ports "
+                            "(repeatable)")
+    guard.add_argument("--port", action="append", default=[],
+                       metavar="PORT[/PROTO]",
+                       help="guard this port instead of scanning "
+                            "(repeatable)")
+    guard.add_argument("--ipv6", action="store_true",
+                       help="with --port, also generate ip6tables rules")
+    guard.add_argument("--apply", action="store_true",
+                       help="execute the rules (root + snapshot first)")
+    guard.add_argument("--yes", action="store_true",
+                       help="skip the confirmation prompt with --apply")
+    guard.add_argument("--undo", action="store_true",
+                       help="remove dockwall-guard tagged rules")
+    guard.add_argument("--include-web", action="store_true",
+                       help="also guard public web ports 80/443")
+    guard.add_argument("--include-ssh", action="store_true",
+                       help="also guard SSH port 22 (careful: lockout "
+                            "risk if your IP is not in --allow)")
+    guard.add_argument("--state", metavar="PATH", default=None,
+                       help="snapshot file (default: %s)"
+                            % default_guard_state_path())
+    guard.add_argument("--allowlist", metavar="PATH", default=None)
+    guard.add_argument("--config", metavar="PATH", default=None,
+                       help="alias for --allowlist")
+
+    completions = sub.add_parser(
+        "completions", help="print shell completion script")
+    completions.add_argument("shell", choices=["bash", "zsh", "fish"])
+
     explain = sub.add_parser("explain", help="explain a rule, e.g. DW-003")
     explain.add_argument("rule_id")
     return parser
@@ -119,6 +162,20 @@ def _risky(findings):
             if not f.suppressed and f.severity in ("CRITICAL", "HIGH")]
 
 
+def _write_html(args, findings, facts, heading="DockWall scan"):
+    """Write --html report if requested. Returns error string or None."""
+    if not getattr(args, "html", None):
+        return None
+    try:
+        with open(args.html, "w", encoding="utf-8") as handle:
+            handle.write(render_html(findings, facts, heading=heading))
+    except OSError as exc:
+        return "could not write HTML report %s: %s" % (args.html, exc)
+    stream = sys.stderr if (args.json or args.sarif) else sys.stdout
+    print("HTML report written to %s" % args.html, file=stream)
+    return None
+
+
 def run_scan(args):
     entries, error = _load_allowlist_or_error(args)
     if error:
@@ -133,6 +190,10 @@ def run_scan(args):
         sys.stdout.write(render_table(findings, facts,
                                       color=_use_color(args),
                                       quiet=args.quiet))
+    html_error = _write_html(args, findings, facts)
+    if html_error:
+        print("dockwall: %s" % html_error, file=sys.stderr)
+        return 2
     if not facts.docker_available:
         print("dockwall: cannot verify Docker exposure — %s"
               % (facts.docker_error or "docker unavailable"),
@@ -170,6 +231,12 @@ def run_check(args):
         sys.stdout.write(render_table(
             findings, facts, color=_use_color(args), quiet=args.quiet,
             heading="DockWall check (%s)" % ", ".join(args.files)))
+    html_error = _write_html(
+        args, findings, facts,
+        heading="DockWall check (%s)" % ", ".join(args.files))
+    if html_error:
+        print("dockwall: %s" % html_error, file=sys.stderr)
+        return 2
     for warning in warnings:
         print("dockwall check: %s" % warning, file=sys.stderr)
     if had_error:
@@ -280,6 +347,154 @@ def run_watch_command(args):
                      once=args.once)
 
 
+def _guard_confirm(args, count, input_fn):
+    if args.yes:
+        return True
+    try:
+        answer = input_fn(
+            "Apply %d firewall rule(s)? A snapshot of DOCKER-USER "
+            "will be written first. [y/N] " % count)
+    except EOFError:
+        answer = ""
+    return answer.strip().lower() in ("y", "yes")
+
+
+def run_guard(args, input_fn=input, runner=run_cmd, euid_fn=None):
+    entries, error = _load_allowlist_or_error(args)
+    if error:
+        return 2
+    state_path = args.state or default_guard_state_path()
+    if euid_fn is None:
+        euid_fn = getattr(os, "geteuid", lambda: 0)
+
+    if args.undo:
+        existing, errors = probe_existing(runner)
+        commands = undo_commands(existing)
+        for family in (4, 6):
+            if family in errors:
+                print("dockwall guard: IPv%d: %s"
+                      % (family, errors[family]), file=sys.stderr)
+        if not commands:
+            if len(errors) == 2:
+                print("dockwall guard: cannot verify DOCKER-USER on "
+                      "either family; nothing removed.", file=sys.stderr)
+                return 2
+            print("No dockwall-guard rules found; nothing to undo.")
+            return 0
+        for argv in commands:
+            print(" ".join(argv))
+        if not args.apply:
+            print("\nDry run: %d rule(s) would be removed. Nothing "
+                  "changed. Re-run with --apply to remove them."
+                  % len(commands))
+            return 1
+        if euid_fn() != 0:
+            print("dockwall guard: --apply needs root (re-run with "
+                  "sudo).", file=sys.stderr)
+            return 2
+        if not _guard_confirm(args, len(commands), input_fn):
+            print("Aborted; nothing changed.")
+            return 1
+        write_snapshot(state_path, existing, commands)
+        print("Snapshot written to %s" % state_path)
+        ok, message = apply_commands(commands, runner)
+        print("dockwall guard: %s" % message)
+        return 0 if ok else 2
+
+    if not args.allow:
+        print("dockwall guard: pass at least one --allow IP_OR_CIDR "
+              "(the sources allowed to reach guarded ports).",
+              file=sys.stderr)
+        return 2
+    try:
+        sources = parse_allow_sources(args.allow)
+        if args.port:
+            targets, skips = targets_from_ports(
+                args.port, entries, include_ssh=args.include_ssh,
+                include_web=args.include_web, ipv6=args.ipv6)
+            facts = None
+        else:
+            facts = collect_all()
+            if (facts.environment or {}).get(
+                    "firewall_backend") == "nftables":
+                print("dockwall guard: nftables firewall backend — "
+                      "there is no DOCKER-USER chain to guard. Use "
+                      "`dockwall fix` (loopback binding) instead; "
+                      "no rules generated.", file=sys.stderr)
+                return 2
+            if not facts.docker_available:
+                print("dockwall guard: cannot verify Docker exposure "
+                      "— %s. Pass --port to guard explicit ports."
+                      % (facts.docker_error or "docker unavailable"),
+                      file=sys.stderr)
+                return 2
+            findings = evaluate(facts, entries)
+            targets, skips = targets_from_findings(
+                findings, include_ssh=args.include_ssh,
+                include_web=args.include_web)
+    except GuardError as exc:
+        print("dockwall guard: %s" % exc, file=sys.stderr)
+        return 2
+
+    for desc, reason in skips:
+        print("  left alone: %s — %s" % (desc, reason))
+    if not targets:
+        print("Nothing to guard: no sensitive wildcard-published "
+              "ports found.")
+        return 0
+
+    existing, errors = probe_existing(runner)
+    needed = {6 if t.ipv6 else 4 for t in targets}
+    if args.apply:
+        blocked = [f for f in needed if f in errors]
+        if blocked:
+            for family in blocked:
+                print("dockwall guard: IPv%d: %s — refusing to apply "
+                      "without a readable DOCKER-USER chain."
+                      % (family, errors[family]), file=sys.stderr)
+            return 2
+    else:
+        for family in sorted(needed & set(errors)):
+            print("  note: IPv%d DOCKER-USER not verified here (%s); "
+                  "commands are for review, --apply will refuse if "
+                  "the chain is missing." % (family, errors[family]))
+
+    commands, notes = plan_guard(targets, sources, existing)
+    print("Guarding %d port(s), allowing only: %s" % (
+        len(targets), ", ".join(str(n) for n in sources)))
+    for target in targets:
+        print("  %s" % target.describe())
+    for note in notes:
+        print("  note: %s" % note)
+    for argv in commands:
+        print(" ".join(argv))
+    if not commands:
+        print("Already guarded: every rule is present (dockwall-guard "
+              "tag). Nothing to do.")
+        return 0
+    if not args.apply:
+        print("\nDry run: %d rule(s). Nothing changed. Re-run with "
+              "--apply (root) to install them; rules are runtime-only "
+              "and do not survive reboot/Docker restart unless you "
+              "persist them." % len(commands))
+        return 1
+    if euid_fn() != 0:
+        print("dockwall guard: --apply needs root (re-run with sudo).",
+              file=sys.stderr)
+        return 2
+    if not _guard_confirm(args, len(commands), input_fn):
+        print("Aborted; nothing changed.")
+        return 1
+    write_snapshot(state_path, existing, commands)
+    print("Snapshot written to %s" % state_path)
+    ok, message = apply_commands(commands, runner)
+    print("dockwall guard: %s" % message)
+    if ok:
+        print("Undo any time with: dockwall guard --undo --apply")
+    return 0 if ok else 2
+
+
+
 def run_explain(rule_id):
     key = rule_id.strip().upper()
     if key not in EXPLANATIONS:
@@ -306,6 +521,11 @@ def main(argv=None):
         return run_fix(args)
     if args.command == "watch":
         return run_watch_command(args)
+    if args.command == "guard":
+        return run_guard(args)
+    if args.command == "completions":
+        sys.stdout.write(render_completions(args.shell))
+        return 0
     return run_scan(args)
 
 

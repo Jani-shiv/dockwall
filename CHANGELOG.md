@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.3.0 — 2026-12-31
+
+- `dockwall guard`: DOCKER-USER allowlist generator. Dry-run by
+  default — prints exact iptables/ip6tables rules that ACCEPT only
+  your `--allow` IPs/CIDRs to sensitive published ports and DROP
+  everyone else, matched on `--ctorigdstport` and tagged
+  `dockwall-guard` (idempotent re-runs, `guard --undo` removes
+  exactly those rules). `--apply` needs root, confirms first
+  (`--yes` to skip), snapshots DOCKER-USER to
+  `~/.local/state/dockwall/guard-snapshot.json` before writing, and
+  rolls back partial applies. SSH and 80/443 are never guarded
+  without `--include-ssh` / `--include-web`; allowlisted ports are
+  skipped with a reason; IPv6 findings get ip6tables mirrors.
+  On the nftables backend (no DOCKER-USER chain) guard refuses
+  honestly instead of pretending. Rules are runtime-only
+- HTML report: `dockwall scan --html report.html` and
+  `dockwall check --html report.html` write one self-contained file
+  (inline CSS, no external assets, everything escaped) with the
+  grade, summary, findings table and why/fix per finding.
+  Exit codes unchanged
+- Shell completions: `dockwall completions bash|zsh|fish`, generated
+  from one command/flag table
+- Homebrew formula (`Formula/dockwall.rb`, for `Jani-shiv/tap`)
+  with release steps in `docs/homebrew.md`; the tap formula syncs
+  after each PyPI release
+
 ## 0.2.0 — 2026-12-29
 
 - `dockwall fix`: dry-run unified diff binding sensitive wildcard

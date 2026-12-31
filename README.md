@@ -53,6 +53,8 @@ DockWall is zero-dependency Python (3.9+):
 pipx install dockwall
 # or
 pip install dockwall
+# or (macOS/Linux, tap formula syncs after each PyPI release)
+brew tap Jani-shiv/tap && brew install dockwall
 ```
 
 From source:
@@ -71,7 +73,10 @@ dockwall scan --sarif      # SARIF 2.1.0 for GitHub code scanning
 dockwall scan --quiet      # CRITICAL/HIGH only — cron friendly
 dockwall check compose.yaml  # static preflight, no Docker daemon needed
 dockwall fix               # dry-run diff: bind sensitive ports to 127.0.0.1
+dockwall guard --allow 203.0.113.7   # DOCKER-USER allowlist, dry-run
+dockwall scan --html report.html     # self-contained HTML report
 dockwall watch --once      # alert only on NEW critical/high exposure
+dockwall completions zsh   # shell completions (bash|zsh|fish)
 dockwall explain DW-003    # plain-language explanation of a rule
 ```
 
@@ -103,6 +108,54 @@ Short syntax (`"5432:5432"`, `"0.0.0.0:5432:5432"`, ranges, `/udp`,
 Exit code is `1` when a dry run found changes, `0` when there is
 nothing to fix (or after a successful `--apply`).
 
+### `dockwall guard` — DOCKER-USER allowlist, as a dry run
+
+Some services must stay published (a database your other server
+connects to). `guard` generates the firewall rules UFW cannot:
+forwarded Docker traffic passes through the `DOCKER-USER` chain, so
+guard ACCEPTs only the sources you name and DROPs everyone else,
+matched on the original published port:
+
+```bash
+dockwall guard --allow 203.0.113.7            # dry run: exact rules
+dockwall guard --allow 203.0.113.7 --apply    # root, snapshot first
+dockwall guard --undo --apply                 # remove guard's rules
+dockwall guard --allow 198.51.100.0/24 --port 5432   # explicit port
+```
+
+Every rule is tagged `dockwall-guard`, so re-runs skip rules already
+present and `--undo` removes exactly DockWall's rules. `--apply`
+confirms first (`--yes` to skip), snapshots the current chain to
+`~/.local/state/dockwall/guard-snapshot.json`, and rolls back if a
+rule fails halfway. SSH (22) and public web ports (80/443) are never
+guarded without `--include-ssh` / `--include-web`, allowlisted ports
+are skipped with a reason, and IPv6 exposure gets `ip6tables`
+mirrors. Honest limits: on the nftables backend there is no
+`DOCKER-USER` chain and guard refuses (use `dockwall fix` there);
+rules are runtime-only and do not survive reboot/Docker restart
+unless you persist them with your distro's tooling. Dry run exits
+`1` when rules would be added, `0` when already guarded.
+
+### HTML report
+
+```bash
+dockwall scan --html report.html
+dockwall check compose.yaml --html report.html
+```
+
+One self-contained file (inline CSS, no external assets, all values
+escaped): masthead, big grade, summary counts, findings table, and
+why/fix per finding — safe to send to a team or attach to a ticket.
+Exit codes are unchanged.
+
+### Shell completions
+
+```bash
+eval "$(dockwall completions bash)"                 # bash
+dockwall completions zsh > "${fpath[1]}/_dockwall"  # zsh
+dockwall completions fish | source                  # fish
+```
+
 ### `dockwall check` — preflight in CI, before deploy
 
 Static analysis of compose files with no Docker daemon: the same
@@ -125,7 +178,7 @@ each file is checked as written.
 As a GitHub Action (also usable for SARIF upload to code scanning):
 
 ```yaml
-- uses: Jani-shiv/dockwall@v0.2.0
+- uses: Jani-shiv/dockwall@v0.3.0
   with:
     compose-file: docker-compose.yml
     fail-on: high        # critical | high | medium | never
@@ -207,8 +260,9 @@ host" still needs that layer checked.
 ## Trust contract
 
 - **Read-only by default.** `scan`, `check` and `watch` change
-  nothing on your machine. `fix` is a dry-run diff unless you pass
-  `--apply`, and then it writes a timestamped backup first.
+  nothing on your machine. `fix` and `guard` are dry-runs unless you
+  pass `--apply`; `fix` then writes a timestamped backup first, and
+  `guard` snapshots the firewall chain before touching it.
 - **Local.** No telemetry, no external port scanning of your server,
   no credential testing. Everything is read from `docker`, `ss`,
   `ufw`, `iptables` and `daemon.json` on the host itself. The only
@@ -238,8 +292,10 @@ expiring allowlist so repeat scans stay trustworthy.
 - **v0.2** *(shipped)* — `dockwall fix` (dry-run diff → backup +
   confirm), static `dockwall check` preflight for CI, SARIF +
   GitHub Action, demo GIF, `dockwall watch` alerts on new exposure
-- **v0.3** — DOCKER-USER allowlist generator with snapshot/undo,
-  daemon default-bind generator, hardening section
+- **v0.3** *(shipped)* — `dockwall guard` DOCKER-USER allowlist
+  generator with snapshot/undo, HTML report, shell completions,
+  Homebrew formula
+- **v0.4** — daemon default-bind generator, hardening section
   (log rotation, limits, healthchecks)
 
 ## Companion tool

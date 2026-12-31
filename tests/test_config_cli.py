@@ -100,7 +100,7 @@ class TestCli(unittest.TestCase):
     def test_version(self):
         proc = run_cli(["--version"])
         self.assertEqual(proc.returncode, 0)
-        self.assertIn("dockwall 0.2.0", proc.stdout)
+        self.assertIn("dockwall 0.3.0", proc.stdout)
 
     def test_explain(self):
         proc = run_cli(["explain", "DW-003"])
