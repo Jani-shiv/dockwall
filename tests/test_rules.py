@@ -264,5 +264,21 @@ class TestAllowlistAndGrade(unittest.TestCase):
         self.assertEqual(grade([finding("CRITICAL")] * 3), "F")
 
 
+class TestVectorDbCatalogue(unittest.TestCase):
+    def test_qdrant_and_chroma_match(self):
+        from dockwall.catalogue import match_service
+        svc, confident = match_service("qdrant/qdrant:v1.12.0", 6333)
+        self.assertTrue(confident)
+        self.assertEqual(svc.name, "Qdrant")
+        svc, confident = match_service("chromadb/chroma:latest", 8000)
+        self.assertTrue(confident)
+        self.assertEqual(svc.name, "Chroma")
+        # Unknown image on Qdrant's port still hints; 8000 stays generic.
+        svc, confident = match_service("myapp:1.0", 6333)
+        self.assertFalse(confident)
+        self.assertEqual(svc.name, "Qdrant")
+        self.assertEqual(match_service("myapp:1.0", 8000), (None, False))
+
+
 if __name__ == "__main__":
     unittest.main()
