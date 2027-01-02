@@ -91,6 +91,10 @@ CATALOGUE = [
             "HIGH", "host administration login surface", "admin"),
     Service("Zookeeper", (2181,), ("zookeeper",),
             "HIGH", "often unauthenticated coordination data", "infra"),
+    Service("Qdrant", (6333, 6334), ("qdrant",),
+            "CRITICAL", "API key off unless explicitly set; full read/write/delete of collections", "ai"),
+    Service("Chroma", (8000,), ("chroma",),
+            "CRITICAL", "no auth by default; anyone can read/write/delete collections", "ai"),
 ]
 
 # Ports too generic to hint a service from (any web app uses them).
